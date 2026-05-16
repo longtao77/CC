@@ -94,6 +94,35 @@ function Get-RemoteText {
     return Invoke-RestMethod -Uri $Url -ErrorAction Stop
 }
 
+function Ensure-UserPath {
+    param(
+        [string]$PathToAdd
+    )
+
+    $currentPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $entries = @()
+    if ($currentPath) {
+        $entries = $currentPath -split ';' | Where-Object { $_ }
+    }
+
+    $alreadyPresent = $false
+    foreach ($entry in $entries) {
+        if ($entry.TrimEnd('\') -ieq $PathToAdd.TrimEnd('\')) {
+            $alreadyPresent = $true
+            break
+        }
+    }
+
+    if (-not $alreadyPresent) {
+        $newPath = if ($currentPath) { "$currentPath;$PathToAdd" } else { $PathToAdd }
+        [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+        $env:Path = "$env:Path;$PathToAdd"
+        return $true
+    }
+
+    return $false
+}
+
 # Use native ARM64 binary on ARM64 Windows, x64 otherwise
 if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") {
     $platform = "win32-arm64"
@@ -199,6 +228,7 @@ try {
 
     $firstStartTime = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
     Write-Config -ConfigPath $CONFIG_PATH -FirstStartTime $firstStartTime
+    $pathUpdated = Ensure-UserPath -PathToAdd $BIN_DIR
 
     Write-Output ""
     Write-Output "Claude Code successfully installed!"
@@ -207,7 +237,12 @@ try {
     Write-Output "Location: $LINK_PATH"
     Write-Output ""
     Write-Output "PATH target: $BIN_DIR"
-    Write-Output "If claude is not found, add that directory to your user PATH and reopen PowerShell."
+    if ($pathUpdated) {
+        Write-Output "PATH updated for your user account. Reopen PowerShell to use claude from any directory."
+    }
+    else {
+        Write-Output "PATH already contains that directory."
+    }
 }
 finally {
     try {
